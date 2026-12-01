@@ -5133,6 +5133,51 @@ TEST("workspaces: a labeled Slack permalink opens the original thread in its wor
     REQUIRE(opened.size() == 1);
     CHECK_STR(opened.back(), neutral);
 }
+
+TEST("workspaces: Slack message permalinks open in channels and DMs") {
+    TwoWorkspaces w;
+    w.a.workspaceUrl = "https://lumen.slack.com/";
+    struct Chat {
+        const char *id;
+        ConvKind    kind;
+    };
+    const Chat chats[] = {
+        {"C0PUBLIC", ConvKind::Channel},
+        {"G0PRIVATE", ConvKind::Private},
+        {"D0DIRECT", ConvKind::Dm},
+        {"G0GROUP", ConvKind::Group},
+    };
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    constexpr Ts root = 1786008939071009;
+    for (const Chat &chat : chats) {
+        Conversation conversation;
+        conversation.id = chat.id;
+        conversation.name = chat.id;
+        conversation.kind = chat.kind;
+        const ConvRef dest = w.a.addConversation(std::move(conversation));
+        Message message;
+        message.ts = root;
+        message.user = w.a.me;
+        message.text = "Original";
+        w.a.addMessage(dest, std::move(message));
+
+        const std::string original = w.a.permalink(dest, root);
+        const auto        chip = mrkdwn::refToToken(mrkdwn::parseMessageLink(original));
+        screens::activateTarget(w.ctx, {mrkdwn::Kind::MessageLink, chip}, w.win.get(), {}, {});
+        CHECK(w.sh->current() == dest);
+        CHECK(!w.sh->threadOpen());
+
+        const std::string reply = w.a.permalink(dest, root + 1000, root);
+        screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, reply}, w.win.get(), {}, {});
+        REQUIRE(w.sh->threadOpen());
+        auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+        REQUIRE(thread != nullptr);
+        CHECK(thread->list().threadRoot() == root);
+    }
+    CHECK(opened.empty());
+}
 #endif
 
 TEST("forward: with two workspaces a picker sends it into the other one") {

@@ -42,6 +42,8 @@ Grab a [prebuilt build](https://msga.app/#download) and you can connect Slack st
 
 Both are covered step by step in the **[Slack setup guide](https://github.com/punarinta/make-slack-great-again/blob/master/docs/SETUP_SLACK.md)**. Most people want session sign-in, because it needs no setup at all.
 
+Slack message and thread permalinks open as in-app deep links when the workspace and conversation are available in msga.
+
 ## Coming from slk?
 
 [slk](https://github.com/gammons/slk) is a great Slack client if you live in a terminal. If you want the same speed in a desktop window, msga is the closest thing:
