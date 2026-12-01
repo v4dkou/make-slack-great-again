@@ -130,6 +130,8 @@ struct Context {
         Ts      root = 0;
     };
     std::vector<UnreadHold> unreadHolds;
+    // Route a Slack permalink to a signed-in workspace. False leaves it to the browser.
+    std::function<bool(const std::string &)> openMessagePermalink;
     bool                    unreadHeld(ConvRef conv, Ts root) const {
         for (const UnreadHold &h : unreadHolds)
             if (h.conv == conv && h.root == root)

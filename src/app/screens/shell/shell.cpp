@@ -4,6 +4,8 @@
 #include "app/llm/voice_input.h"
 #include "app/media/sounds.h"
 #include "app/mrkdwn/emoji.h"
+#include "app/mrkdwn/mrkdwn.h"
+#include "net/net.h"
 #include "app/spell/spell.h"
 #include "base/log.h"
 #include "base/file.h"
@@ -868,6 +870,7 @@ Shell::Shell(
     ctx.quickReactions   = [this] { return quickReactions(); };
     ctx.openProfile      = [this](model::UserRef u) { showProfile(u); };
     ctx.openUrl          = [this](const std::string &url) { _ctx.app.platform().openUrl(url); };
+    ctx.openMessagePermalink = [this](const std::string &url) { return openMessagePermalink(url); };
     // A channel we never joined is joined first.
     ctx.openMessage      = [this](ConvRef c, Ts ts, Ts thread) {
         const model::Conversation *cv =
@@ -2481,6 +2484,39 @@ void Shell::buildScheduledPage(View *stack) {
     _scheduledPage->setVisible(false);
     _scheduledPage->onOpenChannel = [this](ConvRef c) { open(c); };
     _sidebar->onScheduled         = [this] { showPage(Page::Scheduled); };
+}
+
+bool Shell::openMessagePermalink(const std::string &url) {
+    const mrkdwn::MessageRef ref = mrkdwn::parseMessageLink(url);
+    const Ts message = model::parseTs(ref.ts), thread = model::parseTs(ref.threadTs);
+    if (!ref.valid() || !message || (!ref.threadTs.empty() && !thread))
+        return false;
+
+    model::Store *target = nullptr;
+    ConvRef conv = kNoConv;
+    const bool genericHost = ref.host == "slack.com" || ref.host == "app.slack.com";
+    for (const auto &workspace : _running) {
+        if (!workspace->key.starts_with("slack:"))
+            continue;
+        model::Store &store = *workspace->store;
+        net::Url workspaceUrl;
+        if (!genericHost && (!workspaceUrl.parse(store.workspaceUrl) || workspaceUrl.host != ref.host))
+            continue;
+        const ConvRef found = store.findConversation(ref.conv);
+        if (found == kNoConv)
+            continue;
+        const model::Conversation &c = store.conversation(found);
+        if (!c.member && !c.isDirect())
+            continue;
+        if (target && target != &store)
+            return false; // a shared channel can occur in more than one workspace
+        target = &store;
+        conv = found;
+    }
+    if (!target || !showWorkspaceOf(target))
+        return false;
+    jumpToMessage(conv, message, thread);
+    return true;
 }
 
 void Shell::jumpToMessage(ConvRef conv, Ts ts, Ts thread) {

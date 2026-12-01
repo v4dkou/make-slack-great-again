@@ -356,6 +356,7 @@ public:
 private:
     void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     void        buildTitleBar(ui::View *parent);
+    bool        openMessagePermalink(const std::string &url);
     void        buildRail(ui::View *parent);
     void        buildMain(ui::View *parent);
     void        showMessageArea(); // out of a full-width thread panel

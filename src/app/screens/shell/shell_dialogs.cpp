@@ -460,6 +460,7 @@ contextFor(const screens::Context &base, model::Store &store, model::Backend &ba
         new screens::Context{base.app, store, backend, base.images, {}, {}, {}, {}, {}}
     );
     c->openUrl        = base.openUrl;
+    c->openMessagePermalink = base.openMessagePermalink;
     c->profileHover   = base.profileHover;
     c->window         = base.window;
     c->linkPreviews   = base.linkPreviews;
@@ -535,6 +536,7 @@ public:
             _workspaces = {ForwardWorkspace{{}, {}, &ctx.store(), &ctx.backend(), {}}};
             at          = 0;
         }
+        _sourceIsSlack = _workspaces[size_t(at)].key.starts_with("slack:");
         _src = contextFor(ctx, ctx.store(), *srcBackend);
         // A picker above the selector when there is a choice of
         // workspace, starting on the message's.
@@ -659,8 +661,14 @@ private:
         for (const model::File &f : m->files())
             hasFiles = hasFiles || !f.source().empty();
         const bool        quote = _onlyFile.empty() && (!body.empty() || hasFiles);
-        const std::string quoted =
+        std::string quoted =
             quote ? quotedForward(_src->store(), _conv, *m, body) : std::string();
+        if (quoted.empty() && _onlyFile.empty() && _sourceIsSlack && !m->pending &&
+            (!m->attachments().empty() || (m->extra && !m->extra->blocks.empty()))) {
+            // Share the original so Slack can preview its attachments or blocks
+            // using the recipient's access, even when the top-level text is empty.
+            quoted = _src->store().permalink(_conv, m->ts, m->isReply() ? m->threadTs : 0);
+        }
         const std::string full    = comment.empty()  ? quoted
                                     : quoted.empty() ? comment
                                                      : str::concat({comment, "\n\n", quoted});
@@ -681,8 +689,14 @@ private:
             const auto there = [to, ws] {
                 return (!to.alive || to.alive()) && to.store->workspaceId == ws;
             };
-            if (!there() || (text.empty() && ff.paths.empty()))
+            if (!there())
                 return cleanup();
+            if (text.empty() && ff.paths.empty()) {
+                cleanup();
+                if (onError)
+                    onError(tr("There is nothing to forward."));
+                return;
+            }
             if (conv == kNoConv && !role.empty()) {
                 // The teammate's page with it all in
                 // the composer, left to send (the copies stay for that send).
@@ -693,18 +707,26 @@ private:
                     onError(tr("Couldn't open the chat."));
                 return;
             }
-            auto send = [to, there, text = std::move(text), paths = std::move(ff.paths), cleanup](
-                            ConvRef c
-                        ) {
-                if (c == kNoConv || !there())
+            auto send = [to, there, text = std::move(text), paths = std::move(ff.paths), cleanup,
+                         onError](ConvRef c) {
+                if (!there())
                     return cleanup();
-                if (paths.empty()) {
-                    to.backend->send(c, text, 0, nullptr);
-                    return cleanup();
-                }
-                to.backend->sendWithFiles(c, text, 0, paths, [cleanup](bool, const std::string &) {
+                if (c == kNoConv) {
                     cleanup();
-                });
+                    if (onError)
+                        onError(tr("Couldn't open the chat."));
+                    return;
+                }
+                auto done = [cleanup, onError](bool ok, const std::string &error) {
+                    cleanup();
+                    if (!ok && onError)
+                        onError(error.empty() ? std::string(tr("Couldn't forward the message.")) : error);
+                };
+                if (paths.empty()) {
+                    to.backend->send(c, text, 0, done);
+                } else {
+                    to.backend->sendWithFiles(c, text, 0, paths, done);
+                }
             };
             if (conv != kNoConv) {
                 send(conv);
@@ -756,6 +778,7 @@ private:
     std::function<void(const std::string &)> _onError;
     std::vector<ForwardWorkspace>            _workspaces;
     int                                      _target = -1;
+    bool                                     _sourceIsSlack = false;
     std::unique_ptr<screens::Context>        _src, _tctx; // the message's; the pick's (if other)
     PrefillTeammate                          _prefillTeammate;
     DraftStash                               _drafts;

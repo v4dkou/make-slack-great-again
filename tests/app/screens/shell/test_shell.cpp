@@ -45,6 +45,7 @@
 #ifdef MSGA_HAVE_MESSAGES
 #include "app/screens/messages/image_cache.h"
 #include "app/screens/messages/message_list.h"
+#include "app/screens/messages/rich.h"
 #include "app/screens/messages/thread_panel.h"
 #endif
 
@@ -5080,6 +5081,59 @@ TEST("forward: portable text for another workspace — mentions become words") {
     );
     CHECK_STR(shell::portableMrkdwn(w.a, "<@U0NOBODY|ghost> &lt;b&gt;"), "@ghost &lt;b&gt;");
 }
+
+TEST("forward: an attachment-only Slack alert shares the original message link") {
+    TwoWorkspaces w;
+    const ConvRef source = w.a.findConversation("C0DESIGN");
+    const ConvRef dest = w.a.findConversation("C0GENERAL");
+    w.a.workspaceUrl = "https://lumen.slack.com/";
+    Message alert;
+    alert.ts = w.a.conversation(source).latest + 1000;
+    alert.extras().attachments.emplace_back().text = "*Service alert*";
+    const Ts ts = alert.ts;
+    w.a.addMessage(source, std::move(alert));
+    w.ctx.forwardMessage(source, ts, {});
+    pump();
+    auto *dlg = w.win->topPopup();
+    REQUIRE(dlg != nullptr);
+    typeInto(*w.win, "#gen");
+    press(*w.win, plat::Key::Enter);
+    auto *button = static_cast<ui::Clickable *>(findNamed(dlg, "Forward"));
+    REQUIRE(button != nullptr && button->enabled());
+    const size_t before = w.a.conversation(dest).messages.size();
+    button->onClick();
+    pump();
+    REQUIRE(w.a.conversation(dest).messages.size() == before + 1);
+    CHECK_STR(w.a.conversation(dest).messages.back().text, w.a.permalink(source, ts));
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("workspaces: a labeled Slack permalink opens the original thread in its workspace") {
+    TwoWorkspaces w;
+    w.a.workspaceUrl = "https://lumen.slack.com/";
+    w.b.workspaceUrl = "https://second.slack.com/";
+    const ConvRef dest = w.b.findConversation("C0DESIGN");
+    const Ts root = w.b.conversation(dest).messages.back().ts;
+    std::vector<std::string> opened;
+    w.ctx.openUrl = [&](const std::string &url) { opened.push_back(url); };
+
+    // Both workspaces have this channel ID. The permalink names the second.
+    const std::string original = w.b.permalink(dest, root + 1000, root);
+    screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, original}, w.win.get(), {}, {});
+    CHECK(opened.empty());
+    CHECK(&w.ctx.store() == &w.b);
+    CHECK(w.sh->current() == dest);
+    auto *thread = static_cast<screens::ThreadPanel *>(w.sh->threadPanel());
+    REQUIRE(thread != nullptr);
+    CHECK(thread->list().threadRoot() == root);
+
+    // A neutral host cannot identify one of two workspaces with the same channel.
+    const std::string neutral = "https://slack.com" + original.substr(w.b.workspaceUrl.size() - 1);
+    screens::activateTarget(w.ctx, {mrkdwn::Kind::Link, neutral}, w.win.get(), {}, {});
+    REQUIRE(opened.size() == 1);
+    CHECK_STR(opened.back(), neutral);
+}
+#endif
 
 TEST("forward: with two workspaces a picker sends it into the other one") {
     TwoWorkspaces w;
