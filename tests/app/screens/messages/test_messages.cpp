@@ -1523,7 +1523,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
     CHECK_STR(
         menuLabels(e.list->menuItems(linked)),
         "Reply in thread|Get notified about new replies|-|Copy link|Copy link from message|"
-        "Copy message|Quote in context|-|Mark unread|Pin to channel|Save for later|Remind me|-|"
+        "Copy message|Tell agent about...|-|Mark unread|Pin to channel|Save for later|Remind me|-|"
         "Forward message|Summarize down|Add reaction"
     );
     const auto items = e.list->menuItems(linked);
@@ -1578,7 +1578,7 @@ TEST("actions: the message menu, item for item, acts through the backend") {
     CHECK_STR(
         menuLabels(e.list->menuItems(mine)),
         "Reply in thread|Turn off notifications for replies|-|Edit message|-|Copy link|"
-        "Copy message|Quote in context|-|Mark unread|Pin to channel|Save for later|Remind me|-|"
+        "Copy message|Tell agent about...|-|Mark unread|Pin to channel|Save for later|Remind me|-|"
         "Forward message|Move to thread…|Summarize down|Add reaction|-|Delete message…"
     );
     e.list->runMenuAction(mine, M::kEdit);
@@ -3545,6 +3545,44 @@ TEST("selection: attachment copy uses the same collapsed preview as the row") {
     checkOffsets();
     e.list->select({ts, 0}, {ts, UINT32_MAX});
     CHECK(e.list->selectedText().find("full diagnostics") == std::string::npos);
+
+    // Selecting even part of the collapsed card quotes the whole card.
+    auto *label = findLeaf(e.row(ts), "line one");
+    REQUIRE(label != nullptr);
+    const ui::RectF r = label->windowRect();
+    ui::Event       down{ui::EventType::PointerDown};
+    down.button    = plat::Button::Left;
+    down.windowPos = {r.x + 1, r.y + 7};
+    REQUIRE(e.list->onEvent(down));
+    ui::Event move{ui::EventType::PointerMove};
+    move.windowPos = {r.x + 30, r.y + 7};
+    REQUIRE(e.list->onEvent(move));
+    ui::Event up{ui::EventType::PointerUp};
+    up.windowPos = move.windowPos;
+    REQUIRE(e.list->onEvent(up));
+    const std::string selected = e.list->selectedText();
+    REQUIRE(!selected.empty() && selected.size() < std::string_view("line one").size());
+    ui::Event copy = key(plat::Key::C, plat::primaryMod());
+    REQUIRE(e.list->onEvent(copy));
+    CHECK_STR(clipboard(), selected);
+    auto *tellAgent = static_cast<ui::Button *>(findNamed(e.list, "Tell agent about..."));
+    REQUIRE(tellAgent && tellAgent->parent()->visible());
+    tellAgent->activate();
+    REQUIRE(e.win->topPopup() != nullptr);
+    auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> line one\n> line two"));
+    CHECK(edit->text().find("> full diagnostics") != std::string::npos);
+    e.win->topPopup()->close();
+
+    // The message menu includes the collapsed content too, plus the summary.
+    e.list->runMenuAction(ts, MessageList::kQuoteInContext);
+    REQUIRE(e.win->topPopup() != nullptr);
+    edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> Alert summary\n> line one"));
+    CHECK(edit->text().find("> full diagnostics") != std::string::npos);
+    e.win->topPopup()->close();
+    CHECK(findLeaf(e.row(ts), "Show more") != nullptr);
+
     e.list->toggleUnfurl(ts, 0);
     pump(8);
     checkOffsets();
@@ -3641,7 +3679,7 @@ TEST("selection: inquiry quick actions and a message menu open an editable quote
 
     const auto items = e.list->menuItems(ts);
     CHECK(std::any_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
-        return item.id == MessageList::kQuoteInContext && item.label == "Quote in context";
+        return item.id == MessageList::kQuoteInContext && item.label == "Tell agent about...";
     }));
     if (!base::findExecutable("bash").empty())
         e.ctx.agenticInquiryHandler =

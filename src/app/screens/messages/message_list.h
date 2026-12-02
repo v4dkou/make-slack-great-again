@@ -303,6 +303,7 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
+    std::string selectedText(bool fullAppCards) const;
     void        showInquiryActions(ui::PointF windowPos);
     void        openInquiry(Ts ts, const std::string &text, std::string_view question = {});
     // A drag's end: the nearest message text to a window point (a header,

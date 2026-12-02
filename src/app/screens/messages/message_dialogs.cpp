@@ -44,7 +44,7 @@ public:
 } // namespace
 
 void showInquiryDialog(ui::Window &w, std::string prompt, std::string handler) {
-    auto  dialog = std::make_unique<ui::Dialog>(tr("Quote in context"), 640);
+    auto  dialog = std::make_unique<ui::Dialog>(tr("Tell agent about..."), 640);
     auto *card   = dialog.get();
     auto *edit   = card->content()->add<ui::TextEdit>();
     edit->style().padding(10);

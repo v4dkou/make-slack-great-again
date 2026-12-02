@@ -107,7 +107,7 @@ void SettingsDialog::buildAi() {
     };
     caption(
         _content,
-        tr("Runs when you send a prompt from Quote in context. The command reads the prompt from "
+        tr("Runs when you send an inquiry to the agent. The command reads the prompt from "
            "standard input.")
     );
 

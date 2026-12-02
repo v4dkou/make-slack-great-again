@@ -612,10 +612,10 @@ MessageList::MessageList(Context &ctx)
             auto *button =
                 _inquiryActions->add<ui::Button>(std::move(label), kind, ui::Button::Form::Small);
             button->onClick = [this, question = std::move(question)] {
-                openInquiry(std::min(_selAnchor.ts, _selFocus.ts), selectedText(), question);
+                openInquiry(std::min(_selAnchor.ts, _selFocus.ts), selectedText(true), question);
             };
         };
-    addInquiryAction(tr("Quote in context"), ui::Button::Kind::Primary, {});
+    addInquiryAction(tr("Tell agent about..."), ui::Button::Kind::Primary, {});
     addInquiryAction(
         tr("Why?"),
         ui::Button::Kind::Secondary,
@@ -1813,7 +1813,7 @@ constexpr ui::MenuDef kItemDefs[] = {
      nullptr,
      "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
-    {MessageList::kQuoteInContext, uint16_t(gfx::Icon::Bot), N_("Quote in context")},
+    {MessageList::kQuoteInContext, uint16_t(gfx::Icon::Bot), N_("Tell agent about...")},
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},
@@ -2154,12 +2154,7 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
         copy = plainText(_ctx.store(), msg->text, true);
         break;
     case kQuoteInContext: {
-        std::string text;
-        for (const std::string &part : selectableTexts(*this, *msg)) {
-            if (!text.empty())
-                text += '\n';
-            text += part;
-        }
+        std::string text = messageTextInRange(*this, *msg, 0, SIZE_MAX, true);
         for (const auto &file : msg->files()) {
             if (!text.empty())
                 text += '\n';
@@ -2604,6 +2599,10 @@ void MessageList::applySelection(MessageRow &row) const {
 }
 
 std::string MessageList::selectedText() const {
+    return selectedText(false);
+}
+
+std::string MessageList::selectedText(bool fullAppCards) const {
     if (!hasSelection())
         return {};
     TextPos a = _selAnchor, f = _selFocus;
@@ -2623,17 +2622,10 @@ std::string MessageList::selectedText() const {
         const model::Message *m = message(it.ts);
         if (!m)
             continue;
-        // Joined by '\n', as the offsets count.
-        const std::vector<std::string> parts = selectableTexts(*this, *m);
-        std::string                    text;
-        for (size_t k = 0; k < parts.size(); ++k) {
-            if (k)
-                text += '\n';
-            text += parts[k];
-        }
-        const size_t from = it.ts == a.ts ? std::min<size_t>(a.offset, text.size()) : 0;
-        const size_t to   = it.ts == f.ts ? std::min<size_t>(f.offset, text.size()) : text.size();
-        if (to <= from)
+        const size_t      from = it.ts == a.ts ? a.offset : 0;
+        const size_t      to   = it.ts == f.ts ? f.offset : SIZE_MAX;
+        const std::string text = messageTextInRange(*this, *m, from, to, fullAppCards);
+        if (text.empty())
             continue;
         if (first) {
             if (!multiple) {
@@ -2645,7 +2637,7 @@ std::string MessageList::selectedText() const {
         } else {
             first = m;
         }
-        out.append(text, from, to - from);
+        out += text;
     }
     return out;
 }
