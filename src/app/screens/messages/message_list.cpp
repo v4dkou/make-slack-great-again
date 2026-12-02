@@ -617,14 +617,10 @@ MessageList::MessageList(Context &ctx)
         };
     addInquiryAction(tr("Tell agent about..."), ui::Button::Kind::Primary, {});
     addInquiryAction(
-        tr("Why?"),
-        ui::Button::Kind::Secondary,
-        tr("Explain why we're seeing this, why it matters, and what you need from me.")
+        tr("Why?"), ui::Button::Kind::Secondary, inquiryQuestionText(InquiryQuestion::Why)
     );
     addInquiryAction(
-        tr("Sure"),
-        ui::Button::Kind::Secondary,
-        tr("I agree with the quoted proposal. Go ahead with it and tell me the result.")
+        tr("Sure"), ui::Button::Kind::Secondary, inquiryQuestionText(InquiryQuestion::Sure)
     );
     _inquiryActions->setVisible(false);
 }
@@ -1813,7 +1809,11 @@ constexpr ui::MenuDef kItemDefs[] = {
      nullptr,
      "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
-    {MessageList::kQuoteInContext, uint16_t(gfx::Icon::Bot), N_("Tell agent about...")},
+    {MessageList::kQuoteInContext,
+     uint16_t(gfx::Icon::Bot),
+     N_("Tell agent about..."),
+     nullptr,
+     "A"},
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},

@@ -43,6 +43,12 @@ public:
 
 } // namespace
 
+const char *inquiryQuestionText(InquiryQuestion question) {
+    return question == InquiryQuestion::Why
+               ? tr("Explain why we're seeing this, why it matters, and what you need from me.")
+               : tr("I agree with the quoted proposal. Go ahead with it and tell me the result.");
+}
+
 void showInquiryDialog(ui::Window &w, std::string prompt, std::string handler) {
     auto  dialog = std::make_unique<ui::Dialog>(tr("Tell agent about..."), 640);
     auto *card   = dialog.get();
@@ -61,9 +67,34 @@ void showInquiryDialog(ui::Window &w, std::string prompt, std::string handler) {
         handler.empty() ? tr("Set Agentic Inquiry Handler in Settings → AI assistance.") : "",
         ui::pxFont(13, text::Weight::Regular, ui::color(C::FormTextMuted))
     );
-    auto *copy = ui::Dialog::makeButton(tr("Copy"), V::Secondary);
+    auto actions = std::make_unique<ui::View>();
+    actions->style().row().spacing(8).items(Align::Center);
+    auto addQuestion = [&](const char *label, InquiryQuestion question) {
+        auto *button    = actions->add<Button>(label, V::Secondary, Button::Form::Normal);
+        button->onClick = [edit, question] {
+            const std::string_view text = edit->text();
+            size_t                 from = text.size();
+            for (const auto previous : {InquiryQuestion::Why, InquiryQuestion::Sure}) {
+                const std::string_view preset = inquiryQuestionText(previous);
+                if (text.ends_with(preset)) {
+                    from -= preset.size();
+                    break;
+                }
+            }
+            const std::string_view before    = text.substr(0, from);
+            const auto             separator = before.empty() || before.ends_with("\n\n") ? ""
+                                               : before.ends_with('\n')                   ? "\n"
+                                                                                          : "\n\n";
+            edit->setSelection(uint32_t(from), uint32_t(text.size()));
+            edit->insertText(str::concat({separator, inquiryQuestionText(question)}));
+            edit->focus();
+        };
+    };
+    addQuestion(tr("Why?"), InquiryQuestion::Why);
+    addQuestion(tr("Sure"), InquiryQuestion::Sure);
+    auto *copy = actions->add<Button>(tr("Copy"), V::Secondary, Button::Form::Normal);
     auto *send = ui::Dialog::makeButton(tr("Send"), V::Primary);
-    card->addButtonRow(send, ui::Dialog::makeButton(tr("Cancel"), V::Secondary), copy);
+    card->addButtonRow(send, ui::Dialog::makeButton(tr("Cancel"), V::Secondary), actions.release());
     send->setEnabled(!handler.empty());
     copy->onClick = [edit, notice] {
         ui::app()->platform().setClipboardText(edit->text());

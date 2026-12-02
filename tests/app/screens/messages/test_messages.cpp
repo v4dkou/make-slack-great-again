@@ -3678,21 +3678,42 @@ TEST("selection: inquiry quick actions and a message menu open an editable quote
     CHECK(edit->text().starts_with("> " + selected + "\nIn "));
     CHECK(edit->text().ends_with("what you need from me."));
     CHECK(!findNamed(modal, "Send")->enabled());
+    auto *sure = static_cast<ui::Button *>(findNamed(modal, "Sure"));
+    REQUIRE(sure != nullptr);
+    sure->activate();
+    CHECK(edit->text().ends_with(inquiryQuestionText(InquiryQuestion::Sure)));
+    CHECK(edit->text().find(inquiryQuestionText(InquiryQuestion::Why)) == std::string::npos);
     modal->close();
 
     const auto items = e.list->menuItems(ts);
     CHECK(std::any_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
-        return item.id == MessageList::kQuoteInContext && item.label == "Tell agent about...";
+        return item.id == MessageList::kQuoteInContext && item.label == "Tell agent about..." &&
+               item.hint == "A";
     }));
     if (!base::findExecutable("bash").empty())
         e.ctx.agenticInquiryHandler =
             R"bash([[ $(cat) == $'edited $(printf unintended)\nsecond line' ]])bash";
-    e.list->runMenuAction(ts, MessageList::kQuoteInContext);
+    h->injectPointerMove(e.win->native(), {r.x + 1, r.y + 7});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Right, true);
+    h->injectButton(e.win->native(), plat::Button::Right, false);
+    pump();
+    REQUIRE(e.win->topPopup() != nullptr);
+    h->injectKey(e.win->native(), plat::Key::A, true);
+    h->injectKey(e.win->native(), plat::Key::A, false);
+    pump();
     modal = e.win->topPopup();
     REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
     edit = static_cast<ui::TextEdit *>(e.win->focusView());
     CHECK(edit->text().starts_with("> First inquiry line\n> Second inquiry line\nIn "));
     CHECK(edit->text().find(e.store.permalink(ch, ts, 0)) != std::string::npos);
+    edit->insertText("My own question.");
+    why = static_cast<ui::Button *>(findNamed(modal, "Why?"));
+    REQUIRE(why != nullptr);
+    why->activate();
+    CHECK(edit->text().ends_with(
+        std::string("My own question.\n\n") + inquiryQuestionText(InquiryQuestion::Why)
+    ));
     if (!e.ctx.agenticInquiryHandler.empty()) {
         edit->setText("edited $(printf unintended)\nsecond line");
         auto *send = static_cast<ui::Button *>(findNamed(modal, "Send"));
