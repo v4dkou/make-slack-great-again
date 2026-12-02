@@ -1,5 +1,6 @@
 #include "app/screens/messages/message_dialogs.h"
 
+#include "app/model/jobs.h"
 #include "app/screens/common/message_rules.h"
 #include "app/screens/common/message_text.h"
 #include "app/screens/messages/image_cache.h"
@@ -8,12 +9,14 @@
 #include "app/screens/messages/table_view.h"
 #include "base/file.h"
 #include "base/i18n.h"
+#include "base/process.h"
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
 #include "gfx/icons_generated.h"
 #include "ui/controls.h"
 #include "ui/datetime.h"
+#include "ui/textedit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +42,80 @@ public:
 };
 
 } // namespace
+
+void showInquiryDialog(ui::Window &w, std::string prompt, std::string handler) {
+    auto  dialog = std::make_unique<ui::Dialog>(tr("Quote in context"), 640);
+    auto *card   = dialog.get();
+    auto *edit   = card->content()->add<ui::TextEdit>();
+    edit->style().padding(10);
+    edit->setFont(ui::Font::Field);
+    edit->setBackground(C::FormBg, 6);
+    edit->setBorder(C::FieldBorder);
+    edit->setMinLines(9);
+    edit->setMaxLines(15);
+    edit->setText(std::move(prompt));
+    const uint32_t end = uint32_t(edit->text().size());
+    edit->setSelection(end, end);
+    auto *notice = ui::styledLabel(
+        card->content(),
+        handler.empty() ? tr("Set Agentic Inquiry Handler in Settings → AI assistance.") : "",
+        ui::pxFont(13, text::Weight::Regular, ui::color(C::FormTextMuted))
+    );
+    auto *copy = ui::Dialog::makeButton(tr("Copy"), V::Secondary);
+    auto *send = ui::Dialog::makeButton(tr("Send"), V::Primary);
+    card->addButtonRow(send, ui::Dialog::makeButton(tr("Cancel"), V::Secondary), copy);
+    send->setEnabled(!handler.empty());
+    copy->onClick = [edit, notice] {
+        ui::app()->platform().setClipboardText(edit->text());
+        notice->setText(tr("Copied"));
+    };
+    auto alive     = std::make_shared<bool>(true);
+    card->onClosed = [alive] { *alive = false; };
+    send->onClick  = [card, edit, notice, send, handler = std::move(handler), alive] {
+        std::string input(edit->text());
+        if (str::trim(input).empty())
+            return;
+        send->setEnabled(false);
+        notice->setText(tr("Sending…"));
+        auto result = std::make_shared<base::RunResult>();
+        model::runInBackground(
+            ui::app()->platform(),
+            [result, handler, input = std::move(input)]() mutable {
+                base::RunOptions options;
+                options.input       = std::move(input);
+                options.timeoutMs   = 30000;
+                options.mergeStderr = false;
+                *result             = base::run("bash", {"-c", handler}, options);
+            },
+            [card, notice, send, result, alive] {
+                if (!*alive)
+                    return;
+                if (result->started && !result->timedOut && result->code == 0) {
+                    card->accept();
+                    return;
+                }
+                notice->setText(
+                    result->timedOut
+                        ? tr("The inquiry handler timed out.")
+                        : (!result->started ? tr("Could not start Bash.")
+                                            : arg(tr("The inquiry handler exited with code %1."),
+                                                  std::to_string(result->code)))
+                );
+                send->setEnabled(true);
+            }
+        );
+    };
+    edit->onKey = [send](const ui::Event &e) {
+        if ((e.key != plat::Key::Enter && e.key != plat::Key::KpEnter) ||
+            (e.mods & ui::kModMask) != plat::primaryMod())
+            return false;
+        if (send->enabled())
+            send->onClick();
+        return true;
+    };
+    w.showPopup(std::move(dialog));
+    edit->focus();
+}
 
 ui::View *addMessagePreview(
     Context &ctx, ui::View *parent, const model::Message &m, float bodyH, bool files

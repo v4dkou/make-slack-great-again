@@ -202,6 +202,7 @@ public:
         kUnlinkAgent,
         kAddReaction,
         kCopySelection,     // "Copy selected text": shown while text is selected
+        kQuoteInContext,
         kRemindPreset = 40, // + 0…4: in 20 minutes … next week
         kRemindCustom = 45,
     };
@@ -302,6 +303,8 @@ private:
     void        resetRows();                   // reset, new epoch
     void        loadInline(Ts root);
     void        copySelection();
+    void        showInquiryActions(ui::PointF windowPos);
+    void        openInquiry(Ts ts, const std::string &text, std::string_view question = {});
     // A drag's end: the nearest message text to a window point (a header,
     // a gap, a picture or past the list's edge too).
     TextPos     dragPosAt(ui::PointF windowPos) const;
@@ -341,6 +344,7 @@ private:
     ListState                 *_state   = nullptr;
     float                      _typingH = 22; // 0: no typing row (setTypingRow)
     ui::View                  *_toolbar = nullptr, *_tbQuick = nullptr;
+    ui::View                  *_inquiryActions = nullptr;
     std::vector<std::string>   _quickNames;  // what _tbQuick's buttons are for
     std::vector<std::string>   _quickImages; // and their pictures (Store::EmojiGlyph::image)
     ui::Clickable             *_tbEmoji = nullptr, *_tbForward = nullptr, *_tbMore = nullptr;

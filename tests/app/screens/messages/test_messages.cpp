@@ -35,6 +35,7 @@
 #include "plat/audio.h"
 #include "plat/testing.h"
 #include "ui/controls.h"
+#include "ui/textedit.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1522,20 +1523,20 @@ TEST("actions: the message menu, item for item, acts through the backend") {
     CHECK_STR(
         menuLabels(e.list->menuItems(linked)),
         "Reply in thread|Get notified about new replies|-|Copy link|Copy link from message|"
-        "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
-        "Summarize down|Add reaction"
+        "Copy message|Quote in context|-|Mark unread|Pin to channel|Save for later|Remind me|-|"
+        "Forward message|Summarize down|Add reaction"
     );
     const auto items = e.list->menuItems(linked);
     CHECK_STR(items[0].hint, "T");
     CHECK_STR(items[3].hint, "L");
     CHECK_STR(items[5].hint, "Ctrl+C");
-    CHECK_STR(items[7].hint, "U");
-    CHECK_STR(items[8].hint, "P");
+    CHECK_STR(items[8].hint, "U");
+    CHECK_STR(items[9].hint, "P");
     CHECK(items[0].icon == uint16_t(gfx::Icon::MessageSquareReply));
     CHECK(items[1].icon == uint16_t(gfx::Icon::Bell));
-    CHECK(items[7].icon == uint16_t(gfx::Icon::Eye));
-    CHECK(items[10].icon == uint16_t(gfx::Icon::AlarmClock));
-    CHECK(!items[12].enabled && !items[13].enabled); // no forwarding hook / AI provider here
+    CHECK(items[8].icon == uint16_t(gfx::Icon::Eye));
+    CHECK(items[11].icon == uint16_t(gfx::Icon::AlarmClock));
+    CHECK(!items[13].enabled && !items[14].enabled); // no forwarding hook / AI provider here
 
     using M = MessageList;
     e.list->runMenuAction(linked, M::kCopyLinkInText);
@@ -1577,8 +1578,8 @@ TEST("actions: the message menu, item for item, acts through the backend") {
     CHECK_STR(
         menuLabels(e.list->menuItems(mine)),
         "Reply in thread|Turn off notifications for replies|-|Edit message|-|Copy link|"
-        "Copy message|-|Mark unread|Pin to channel|Save for later|Remind me|-|Forward message|"
-        "Move to thread…|Summarize down|Add reaction|-|Delete message…"
+        "Copy message|Quote in context|-|Mark unread|Pin to channel|Save for later|Remind me|-|"
+        "Forward message|Move to thread…|Summarize down|Add reaction|-|Delete message…"
     );
     e.list->runMenuAction(mine, M::kEdit);
     CHECK(editing == mine);
@@ -1650,7 +1651,7 @@ TEST("actions: Mark unread moves the cursor back and holds it while the chat is 
         }
     REQUIRE(target != 0);
     CHECK(
-        menuLabels(e.list->menuItems(target)).find("Copy message|-|Mark unread|Pin to channel") !=
+        menuLabels(e.list->menuItems(target)).find("|Mark unread|Pin to channel") !=
         std::string::npos
     );
     e.list->runMenuAction(target, MessageList::kMarkUnread);
@@ -3597,6 +3598,67 @@ TEST("selection: a pointer drag runs from one message's text into the next ones"
     h->injectButton(e.win->native(), plat::Button::Left, false);
     pump(2);
     CHECK_STR(e.list->selectedText(), expected);
+}
+
+TEST("selection: inquiry quick actions and a message menu open an editable quote") {
+    Env                         e(false);
+    const int64_t               t0 = base::nowSecs() - 3600;
+    const Ts                    ts = t0 * 1000000;
+    std::vector<model::Message> messages;
+    messages.push_back(msg(0, t0, "First inquiry line\nSecond inquiry line"));
+    const ConvRef ch = addConv(e.store, std::move(messages));
+    e.list->showConversation(ch);
+    pump(8);
+    auto *first = findLeaf(e.row(ts), "First inquiry line");
+    REQUIRE(first != nullptr);
+    const ui::RectF r = first->windowRect();
+    auto           *h = app().platform().testHooks();
+    h->injectPointerMove(e.win->native(), {r.x + 1, r.y + 7});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    pump();
+    h->injectPointerMove(e.win->native(), {r.x + 40, r.y + 7});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump();
+    const std::string selected = e.list->selectedText();
+    REQUIRE(!selected.empty());
+    auto *why = static_cast<ui::Button *>(findNamed(e.list, "Why?"));
+    REQUIRE(why && why->parent()->visible());
+    const ui::RectF whyRect = why->windowRect();
+    h->injectPointerMove(e.win->native(), {whyRect.x + whyRect.w / 2, whyRect.y + whyRect.h / 2});
+    pump();
+    h->injectButton(e.win->native(), plat::Button::Left, true);
+    h->injectButton(e.win->native(), plat::Button::Left, false);
+    pump();
+    auto *modal = e.win->topPopup();
+    REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
+    auto *edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> " + selected + "\nIn "));
+    CHECK(edit->text().ends_with("what you need from me."));
+    CHECK(!findNamed(modal, "Send")->enabled());
+    modal->close();
+
+    const auto items = e.list->menuItems(ts);
+    CHECK(std::any_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kQuoteInContext && item.label == "Quote in context";
+    }));
+    if (!base::findExecutable("bash").empty())
+        e.ctx.agenticInquiryHandler =
+            R"bash([[ $(cat) == $'edited $(printf unintended)\nsecond line' ]])bash";
+    e.list->runMenuAction(ts, MessageList::kQuoteInContext);
+    modal = e.win->topPopup();
+    REQUIRE(modal && modal->isAncestorOf(e.win->focusView()));
+    edit = static_cast<ui::TextEdit *>(e.win->focusView());
+    CHECK(edit->text().starts_with("> First inquiry line\n> Second inquiry line\nIn "));
+    CHECK(edit->text().find(e.store.permalink(ch, ts, 0)) != std::string::npos);
+    if (!e.ctx.agenticInquiryHandler.empty()) {
+        edit->setText("edited $(printf unintended)\nsecond line");
+        auto *send = static_cast<ui::Button *>(findNamed(modal, "Send"));
+        REQUIRE(send && send->enabled());
+        send->activate();
+        CHECK(until([&] { return e.win->topPopup() == nullptr; }));
+    }
 }
 
 TEST("selection: a click copies inline code or a whole code block; a drag still selects") {

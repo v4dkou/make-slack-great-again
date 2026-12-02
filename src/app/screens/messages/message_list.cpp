@@ -532,6 +532,7 @@ MessageList::MessageList(Context &ctx)
     _state          = add<ListState>();
     _list->onScroll = [this] {
         hideToolbar();
+        _inquiryActions->setVisible(false);
         _fileView = nullptr;
         _fileBar->setVisible(false);
         scheduleEdgeCheck();
@@ -605,6 +606,27 @@ MessageList::MessageList(Context &ctx)
         openFileMenu(_fileTs, _filePath, {r.x, r.y + r.h});
     };
     _fileBar->setVisible(false);
+    _inquiryActions = add<ToolbarCard>();
+    const auto addInquiryAction =
+        [this](std::string label, ui::Button::Kind kind, std::string question) {
+            auto *button =
+                _inquiryActions->add<ui::Button>(std::move(label), kind, ui::Button::Form::Small);
+            button->onClick = [this, question = std::move(question)] {
+                openInquiry(std::min(_selAnchor.ts, _selFocus.ts), selectedText(), question);
+            };
+        };
+    addInquiryAction(tr("Quote in context"), ui::Button::Kind::Primary, {});
+    addInquiryAction(
+        tr("Why?"),
+        ui::Button::Kind::Secondary,
+        tr("Explain why we're seeing this, why it matters, and what you need from me.")
+    );
+    addInquiryAction(
+        tr("Sure"),
+        ui::Button::Kind::Secondary,
+        tr("I agree with the quoted proposal. Go ahead with it and tell me the result.")
+    );
+    _inquiryActions->setVisible(false);
 }
 
 ui::View *MessageList::replyButton() const {
@@ -1492,6 +1514,7 @@ bool MessageList::onEvent(ui::Event &e) {
                     l->lineAt(l->textView().mapFromWindow(e.windowPos), &a, &b);
                 _selDragging = false;
                 select({tp.ts, base + a}, {tp.ts, base + b});
+                showInquiryActions(e.windowPos);
                 return true;
             }
         }
@@ -1524,7 +1547,8 @@ bool MessageList::onEvent(ui::Event &e) {
             if (e.type == ui::EventType::PointerUp)
                 if (const std::string code = codeAt(e.windowPos); !code.empty())
                     copyCode(_ctx, code, window(), e.windowPos);
-        }
+        } else if (e.type == ui::EventType::PointerUp)
+            showInquiryActions(e.windowPos);
         return true;
     case ui::EventType::KeyDown:
         if (!hasSelection())
@@ -1789,6 +1813,7 @@ constexpr ui::MenuDef kItemDefs[] = {
      nullptr,
      "Ctrl+C"},
     {MessageList::kCopyText, uint16_t(gfx::Icon::Copy), N_("Copy message"), nullptr, "Ctrl+C"},
+    {MessageList::kQuoteInContext, uint16_t(gfx::Icon::Bot), N_("Quote in context")},
     {MessageList::kMarkUnread, uint16_t(gfx::Icon::Eye), N_("Mark unread"), nullptr, "U"},
     {MessageList::kPin, uint16_t(gfx::Icon::Pin), N_("Pin to channel"), nullptr, "P"},
     {MessageList::kUnpin, uint16_t(gfx::Icon::PinOff), N_("Unpin from channel"), nullptr, "P"},
@@ -1928,6 +1953,7 @@ std::vector<ui::MenuItem> MessageList::menuItems(Ts ts) const {
     } else {
         addItem(items, kCopyText);
     }
+    addItem(items, kQuoteInContext);
     ui::addMenuSeparator(items);
     // A reply only where the thread has a cursor of its own to move back
     // (a followed thread); otherwise the conversation's, where I'm in it.
@@ -2127,6 +2153,20 @@ void MessageList::runMenuAction(Ts ts, int id, const std::string &path, ui::Poin
     case kCopyText: // shortened link labels copy as their full URLs
         copy = plainText(_ctx.store(), msg->text, true);
         break;
+    case kQuoteInContext: {
+        std::string text;
+        for (const std::string &part : selectableTexts(*this, *msg)) {
+            if (!text.empty())
+                text += '\n';
+            text += part;
+        }
+        for (const auto &file : msg->files()) {
+            if (!text.empty())
+                text += '\n';
+            text += file.name;
+        }
+        openInquiry(ts, text);
+    } break;
     case kMarkUnread:
         markUnread(ts);
         break;
@@ -2536,6 +2576,7 @@ void MessageList::select(TextPos a, TextPos f) {
 void MessageList::clearSelection() {
     _selDragging = false;
     stopDragScroll();
+    _inquiryActions->setVisible(false);
     if (_selAnchor.ts || _selFocus.ts)
         select({}, {});
 }
@@ -2612,6 +2653,53 @@ std::string MessageList::selectedText() const {
 void MessageList::copySelection() {
     if (hasSelection())
         _ctx.app.platform().setClipboardText(selectedText());
+}
+
+void MessageList::showInquiryActions(ui::PointF windowPos) {
+    if (!hasSelection() || str::trim(selectedText()).empty())
+        return;
+    const ui::PointF at     = mapFromWindow(windowPos);
+    const ui::SizeF  size   = _inquiryActions->measure(ui::kInf, ui::kInf);
+    const float      bottom = _list->height() - size.h;
+    if (width() < size.w || bottom < 0)
+        return;
+    const float above = at.y - size.h - 12;
+    const float below = at.y + 12;
+    if (above < 0 && below > bottom)
+        return;
+    _inquiryActions->setFrame(
+        {std::clamp(at.x, 0.f, width() - size.w),
+         above >= 0 ? std::min(above, bottom) : below,
+         size.w,
+         size.h}
+    );
+    _inquiryActions->setVisible(true);
+}
+
+void MessageList::openInquiry(Ts ts, const std::string &text, std::string_view question) {
+    const model::Message *msg = message(ts);
+    if (!window() || !msg)
+        return;
+    std::string prompt;
+    if (!str::trim(text).empty())
+        for (const auto line : str::split(text, '\n'))
+            prompt += str::concat({"> ", line, "\n"});
+    const Store &store = _ctx.store;
+    prompt +=
+        arg(tr("In %1, message from %2 at %3"),
+            store.displayName(_conv),
+            authorName(store, *msg),
+            base::formatTime(model::tsSecs(ts)));
+    if (!_ctx.backend().isAgentSession(_conv))
+        prompt += str::concat(
+            {" (", store.permalink(_conv, ts, msg->isReply() ? msg->threadTs : 0), ")"}
+        );
+    prompt += "\n\n";
+    prompt += question;
+    _inquiryActions->setVisible(false);
+    showInquiryDialog(
+        *window(), std::move(prompt), std::string(str::trim(_ctx.agenticInquiryHandler))
+    );
 }
 
 // ── Opening position ────────────────────────────────────────────────────────

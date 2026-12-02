@@ -99,6 +99,18 @@ std::string formatRam(uint64_t b) {
 // ── AI assistance ───────────────────────────────────────────────────────────
 
 void SettingsDialog::buildAi() {
+    auto *handler = fieldRow(_content, tr("Agentic Inquiry Handler"), tr("Bash command"));
+    handler->setText(_s.agenticInquiryHandler);
+    handler->edit().onChange = [this, handler] {
+        _s.agenticInquiryHandler = handler->text();
+        changed();
+    };
+    caption(
+        _content,
+        tr("Runs when you send a prompt from Quote in context. The command reads the prompt from "
+           "standard input.")
+    );
+
     heading(_content, tr("AI provider"));
     caption(
         _content,

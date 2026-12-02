@@ -31,6 +31,7 @@ ui::Popup *showDeleteMessageDialog(Context &ctx, ui::Window &w, ConvRef conv, Ts
 ui::Popup *
 showMoveToThreadDialog(Context &ctx, ui::Window &w, ConvRef conv, Ts ts, std::vector<Ts> roots);
 ui::Popup *showReminderDialog(Context &ctx, ui::Window &w, ConvRef conv, Ts ts);
+void       showInquiryDialog(ui::Window &w, std::string prompt, std::string handler);
 // The table viewer over parsed CSV rows (readCsvFile): "This file is
 // empty" for none, the first 400 rows of a longer one.
 ui::Popup *showTableViewer(ui::Window &w, std::vector<std::vector<std::string>> rows);
