@@ -49,6 +49,16 @@ def composer(pane):
     return []
 
 
+def wait_for_paste(pane):
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline:
+        draft = composer(pane)
+        if draft and re.match(r"\s*❯\s+(: 'MSGA inquiry\.|\[Pasted text #\d+)", draft[0]):
+            return
+        time.sleep(0.1)
+    raise ValueError("Claude did not show the inquiry in its composer")
+
+
 def send(prompt):
     # A single line preserves the edited prompt as JSON and prevents terminal
     # controls and newlines from being interpreted as keystrokes. The whole
@@ -76,13 +86,10 @@ def send(prompt):
         except subprocess.SubprocessError:
             tmux("delete-buffer", "-b", buffer)
             raise
-        # Claude's paste handling can finish after tmux returns.
-        time.sleep(1)
+        # Claude can take several seconds to turn a long paste into a marker.
+        wait_for_paste(pane)
         if controller() != (pane, process):
             raise ValueError("controller changed before the prompt could be submitted")
-        draft = composer(pane)
-        if not draft or not draft[0].lstrip().startswith(("❯ : 'MSGA inquiry.", "❯ [Pasted text #")):
-            raise ValueError("Claude did not show the inquiry in its composer")
         tmux("send-keys", "-t", pane, "Enter")
 
 
