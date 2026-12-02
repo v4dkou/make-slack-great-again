@@ -2311,7 +2311,10 @@ TEST("actions: the robot asks an agent, active on a linked thread; its menu item
     e.ctx.agentLink = [](ConvRef, const model::Message &) { return Context::AgentLink{}; };
     e.list->refreshToolbar();
     CHECK_FALSE(robot->visible());
-    CHECK(menuLabels(e.list->menuItems(last.ts)).find("agent") == std::string::npos);
+    const auto items = e.list->menuItems(last.ts);
+    CHECK(std::none_of(items.begin(), items.end(), [](const ui::MenuItem &item) {
+        return item.id == MessageList::kAllowAsker || item.id == MessageList::kUnlinkAgent;
+    }));
 }
 
 TEST("actions: the file bar on hovered files; right click opens the message menu") {
