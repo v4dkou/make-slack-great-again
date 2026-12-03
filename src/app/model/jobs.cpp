@@ -67,6 +67,15 @@ void runInBackground(plat::App &app, std::function<void()> work, std::function<v
     });
 }
 
+bool postFromBackground(plat::App *app, std::function<void()> callback) {
+    Background &b = background();
+    base::Lock  lock(b.mutex);
+    if (b.stopped)
+        return false;
+    app->post(std::move(callback));
+    return true;
+}
+
 void stopBackground() {
     Background &b = background();
     base::Lock  lock(b.mutex);
