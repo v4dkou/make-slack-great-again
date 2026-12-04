@@ -18,13 +18,23 @@ class SlackBackend;
 
 namespace agent_cli {
 
+// Receives the transport's chunks without accumulating them in memory. Only
+// commit() publishes the verified file; destruction abandons the partial.
+class AttachmentSpool {
+public:
+    virtual ~AttachmentSpool()                          = default;
+    virtual bool write(const char *bytes, size_t count) = 0;
+    virtual bool commit()                               = 0;
+};
+using OpenAttachment = std::function<std::shared_ptr<AttachmentSpool>()>;
+
 struct CatalogDirectory;
 struct CatalogAccess {
     std::shared_ptr<const CatalogDirectory> directory;
 
     // Capture on the UI loop so the background request never touches Store.
     std::string                                                     unreads;
-    std::function<Result(const std::string &fileId, int timeoutMs)> downloadFile;
+    std::function<Result(const std::string &fileId, int timeoutMs, bool binary)> downloadFile;
 };
 
 // Safe Slack attachment handles shared by history, permalink, and catalog readers.
@@ -60,7 +70,8 @@ void fetchCatalogFile(
     int                         timeoutMs,
     const CatalogFetch         &fetch,
     std::function<bool()>       fileAllowed,
-    std::function<void(Result)> done
+    std::function<void(Result)> done,
+    OpenAttachment              openAttachment = {}
 );
 
 // The app resolves the ID and performs the bounded download on its own UI loop.
@@ -70,7 +81,8 @@ void startCatalogDownload(
     int                              timeoutMs,
     std::function<bool()>            requestActive,
     std::function<bool(json::Value)> fileAllowed,
-    std::function<void(Result)>      done
+    std::function<void(Result)>      done,
+    OpenAttachment                   openAttachment = {}
 );
 
 } // namespace agent_cli

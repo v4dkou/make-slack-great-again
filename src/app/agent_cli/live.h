@@ -1,7 +1,7 @@
 // The local CLI runs its fixed operations through the already-open account.
 #pragma once
 
-#include "app/agent_cli/commands.h"
+#include "app/agent_cli/catalog.h"
 
 namespace slack {
 class SlackBackend;
@@ -17,8 +17,9 @@ void runLive(
     std::string_view                 exactTeam,
     json::Value                      request,
     std::function<void(Result)>      done,
-    std::function<bool()>            requestActive = {},
-    std::function<bool(json::Value)> fileAllowed   = {}
+    std::function<bool()>            requestActive  = {},
+    std::function<bool(json::Value)> fileAllowed    = {},
+    OpenAttachment                   openAttachment = {}
 );
 
 } // namespace agent_cli
